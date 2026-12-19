@@ -8,19 +8,21 @@ import shutil
 import struct
 import shlex
 import official_app
+import shin_hero
 
 ROOT = Path(__file__).resolve().parent
 NAME = "Pokebonk Online"
 BRAVE = "com.brave.Browser"
 OPTIONS = "run --branch=stable --arch=x86_64 --filesystem=/run/udev:ro --command=brave com.brave.Browser --no-first-run --no-default-browser-check --ozone-platform=x11 --kiosk --force-device-scale-factor=1.25 --enable-features=OverlayScrollbar https://pokebonk.com/"
 GAMES = {
+    "shinhero": {"name": "신영걸전", "url": shin_hero.URL},
     "kantotactics": {"name": "Kanto Tactics", "url": "https://einoow.com/playables/kanto-tactics/index.html", "controls": "touch"},
-    "underground2": {"name": "Need for Speed Underground 2 Revived", "url": "https://nfsu2.virtualis.cl/"},
+    "underground2": {"name": "Need for Speed Underground 2 Revived", "url": "https://nfsu2.xyz/", "legacy_url": "https://nfsu2.virtualis.cl/"},
     "pokerogue": {"name": "PokéRogue", "url": "https://pokerogue.net/"},
     "official": {"name": "Pokebonk Official App", "url": "https://pokebonk.com/"},
     "pokebonk": {"name": NAME, "url": "https://pokebonk.com/"},
     "azeroth": {"name": "Azeroth Survivors", "url": "https://wow.aethus.pl/"},
-    "d2": {"name": "D2 Survivors", "url": "https://d2survivors.lol/play/"},
+    "d2": {"name": "D2 Survivors", "url": "https://d2survivors.lol/", "legacy_url": "https://d2survivors.lol/play/"},
     "braveleague": {"name": "Pokemon Brave League", "url": "https://brave-league.github.io/", "controls": "touch"},
 }
 
@@ -66,6 +68,11 @@ def read_shortcuts(data):
 
 def matches(entry, game="pokebonk", home=None):
     info = game_info(game)
+    if game == "shinhero":
+        base = Path(home or Path.home()) / ".local/share/decky-pokebonk/shinhero/windows"
+        return (entry.get("AppName") == info["name"]
+                and Path(entry.get("Exe", "").strip(chr(34))) == base / shin_hero.EXE
+                and not entry.get("LaunchOptions", "").strip())
     if game == "official":
         base = Path(home or Path.home())
         targets = {
@@ -75,15 +82,19 @@ def matches(entry, game="pokebonk", home=None):
         return (entry.get("AppName") == info["name"]
                 and Path(entry.get("Exe", "").strip('"')) in targets
                 and not entry.get("LaunchOptions", "").strip())
-    args = shlex.split(entry.get("LaunchOptions", ""))
     executable = entry.get("Exe", "").strip('"')
+    if game == "d2":
+        launcher = Path(home or Path.home()) / ".local/share/decky-pokebonk/d2/native/launch.sh"
+        if Path(executable) == launcher:
+            return entry.get("AppName") == info["name"] and not entry.get("LaunchOptions", "").strip()
+    args = shlex.split(entry.get("LaunchOptions", ""))
     launcher = (info.get("controls") == "touch" and executable == "/usr/bin/python3" and args
                 and Path(args[0]).is_absolute()
                 and Path(args[0]).as_posix().endswith(f"/.local/share/decky-pokebonk/{game}/display_launcher.py"))
     return (entry.get("AppName") == info["name"]
             and (executable == "/usr/bin/flatpak" or launcher)
             and BRAVE in args
-            and info["url"] in args)
+            and (info.get("legacy_url") in args or (game != "d2" and info["url"] in args)))
 
 
 def atomic_json(path, value):
@@ -176,12 +187,13 @@ class Installer:
         return self.steam / "steamapps/common/Steam Controller Configs" / account / "config" / self.name.lower() / "controller_neptune.vdf"
 
     def launch_options(self):
+        if self.game in {"official", "shinhero", "d2"}: return ""
         if self.game == "pokebonk": return OPTIONS
         # A separate browser process is required: an existing Brave process ignores new GPU flags.
         profile = self.browser_profile()
         graphics = ("--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan --autoplay-policy=no-user-gesture-required "
                     if self.game in {"azeroth", "underground2"} else "--enable-features=OverlayScrollbar ")
-        language = "--lang=ko --accept-lang=ko-KR,ko,en-US,en " if self.game in {"d2", "braveleague", "pokerogue"} else ""
+        language = "--lang=ko --accept-lang=ko-KR,ko,en-US,en " if self.game in {"braveleague", "pokerogue"} else ""
         if GAMES[self.game].get("controls") == "touch": graphics += "--autoplay-policy=no-user-gesture-required --start-fullscreen "
         launcher = shlex.quote(str(self.state / "display_launcher.py")) + " " if GAMES[self.game].get("controls") == "touch" else ""
         return (launcher + "run --branch=stable --arch=x86_64 --filesystem=/run/udev:ro --command=brave "
@@ -235,8 +247,12 @@ class Installer:
         if existing: self.assert_stopped(existing)
         if any(not (self.assets / (role + ".png")).is_file() for role in ("capsule", "wide", "hero", "logo", "icon")):
             raise RuntimeError("이미지 파일을 읽을 수 없습니다.")
-        if self.game == "official":
+        if self.game == "shinhero":
+            launcher = await asyncio.to_thread(shin_hero.install, self.state / "windows")
+        elif self.game == "official":
             launcher = await asyncio.to_thread(official_app.install, self.state / "native")
+        elif self.game == "d2":
+            launcher = await asyncio.to_thread(official_app.install_d2, self.state / "native")
         else:
             await self.ensure_brave()
             self.configure_browser_profile()
@@ -244,7 +260,7 @@ class Installer:
         assets.mkdir(exist_ok=True)
         for source in self.assets.glob("*.png"):
             shutil.copy2(source, assets / source.name)
-        if self.game == "official":
+        if self.game in {"official", "shinhero"}:
             return {"ok": True, "name": self.name, "existing": existing,
                     "icon": str(assets / "icon.png"), "exe": str(launcher),
                     "home": '"' + str(launcher.parent) + '"', "options": ""}
@@ -259,7 +275,10 @@ class Installer:
         text = text.replace("__PROFILE_URL__", "autosave://" + str(target))
         text = text.replace("__STEAMID__", str(76561197960265728 + int(account)))
         target.write_text(text, encoding="utf-8")
-        return {"ok": True, "name": self.name, "existing": existing, "icon": str(assets / "icon.png"), "config": "template://controller_neptune_gamepad_joystick.vdf", "home": '"' + str(self.home) + '"', "options": self.launch_options()}
+        result = {"ok": True, "name": self.name, "existing": existing, "icon": str(assets / "icon.png"), "config": "template://controller_neptune_gamepad_joystick.vdf", "home": '"' + str(self.home) + '"', "options": self.launch_options()}
+        if self.game == "d2":
+            result.update(exe=str(launcher), home='"' + str(launcher.parent) + '"')
+        return result
 
     async def finish_install(self, account, appid):
         self.account_dir(account)
@@ -267,12 +286,15 @@ class Installer:
         if GAMES[self.game].get("controls") == "touch":
             atomic_json(self.manifest(account), {"version": 1, "appid": appid, "controls": "touch"})
             return {"ok": True}
-        if self.game == "official":
+        if self.game in {"official", "shinhero"}:
             atomic_json(self.manifest(account), {"version": 1, "appid": appid})
             return {"ok": True}
         profile = self.profile(account)
         if not profile.is_file(): raise ValueError("조작 설정 파일이 없습니다. 설치를 다시 시도하세요.")
-        atomic_json(self.manifest(account), {"version": 1, "appid": appid, "profile_sha256": hashlib.sha256(profile.read_bytes()).hexdigest()})
+        manifest = {"version": 1, "appid": appid, "profile_sha256": hashlib.sha256(profile.read_bytes()).hexdigest()}
+        if self.game == "d2":
+            manifest["native"] = True
+        atomic_json(self.manifest(account), manifest)
         return {"ok": True}
 
     async def verify_artwork(self, account, appid):
@@ -308,14 +330,21 @@ class Installer:
         if not p.exists(): return {"ok": True}
         manifest = json.loads(p.read_text())
         if type(appid) is not int or manifest["appid"] != appid: raise ValueError("설치 기록과 제거 대상이 다릅니다.")
-        if self.game == "official":
+        if self.game in {"official", "shinhero"}:
             self.assert_stopped(appid)
             others = [record for record in self.state.glob("*.json") if record != p and record.stem.isdecimal()]
-            native = self.state / "native"
+            native = self.state / ("windows" if self.game == "shinhero" else "native")
             if not others and native.exists():
                 shutil.rmtree(native)
             p.unlink()
             return {"ok": True}
+        if self.game == "d2" and manifest.get("native"):
+            self.assert_stopped(appid)
+            others = [record for record in self.state.glob("*.json") if record != p and record.stem.isdecimal()]
+            native = self.state / "native"
+            if not any(json.loads(record.read_text()).get("native") for record in others) and not native.is_symlink():
+                for name in ("launch.sh", official_app.D2_IMAGE):
+                    (native / name).unlink(missing_ok=True)
         target = self.profile(account)
         marker = self.state / (account + ".profile-backup.json")
         if target.is_file() and hashlib.sha256(target.read_bytes()).hexdigest() == manifest.get("profile_sha256"):

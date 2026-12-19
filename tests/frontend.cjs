@@ -3,15 +3,15 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function setup({gamepad=true, existing=false, controllers=[{eControllerType:4,nControllerIndex:15}], failedIndex, configurator=[], observed, discoveryThrows=false, storeThrows=false, artworkFails=false, startId=0x80000001}={}) {
+function setup({gamepad=true, existing=false, controllers=[{eControllerType:4,nControllerIndex:15}], failedIndex, configurator=[], observed, discoveryThrows=false, storeThrows=false, artworkFails=false, startId=0x80000001, mouseConfig}={}) {
   const calls = [];
   const apps = new Map();
   let nextId = startId;
   const ids = {pokebonk:0x80000001,azeroth:0x80000002,d2:0x80000003,braveleague:0x80000004};
-  const names = {pokebonk:'Pokebonk Online',azeroth:'Azeroth Survivors',d2:'D2 Survivors',braveleague:'Pokemon Brave League'};
-  if(existing) apps.set(ids.azeroth, {is_running:false});
+  const names = {pokebonk:'Pokebonk Online',azeroth:'Azeroth Survivors',d2:'D2 Survivors',braveleague:'Pokemon Brave League',shinhero:'신영걸전'};
+  if(existing) for (const id of [ids.azeroth,ids.d2]) apps.set(id, {is_running:false});
   const api = {
-    prepare_install: async (account,game) => {calls.push(['prepare',game]);return {ok:true,name:names[game],existing:existing?ids[game]:undefined,home:'"/home/deck"',options:game,icon:`/${game}/icon.png`,config:'template://gamepad',controls:game==='braveleague'?'touch':undefined,exe:game==='braveleague'?'/usr/bin/python3':undefined};},
+    prepare_install: async (account,game) => {calls.push(['prepare',game]);return {ok:true,name:names[game],existing:existing?ids[game]:undefined,home:'"/home/deck"',options:game==='d2'?'':game,icon:`/${game}/icon.png`,config:'template://gamepad',controls:game==='braveleague'?'touch':undefined,exe:game==='braveleague'?'/usr/bin/python3':game==='d2'?'/d2/native/launch.sh':undefined};},
     finish_install: async (...args) => {calls.push(['finish',...args]);return {ok:true};},
     prepare_remove: async (account,game) => ({ok:true,appid:ids[game]}),
     finish_remove: async (...args) => {calls.push(['clean',...args]);return {ok:true};},
@@ -27,7 +27,7 @@ function setup({gamepad=true, existing=false, controllers=[{eControllerType:4,nC
     }}),
     Input: {
       SetSelectedConfigForApp: async (...args)=>calls.push(['config',...args]),
-      GetConfigForAppAndController: async (id,index)=>{calls.push(['verifyConfig',id,index]);return {bUsesGamepad:gamepad&&index!==failedIndex,bUsesKeyboard:!gamepad||index===failedIndex,bUsesMouse:false};},
+      GetConfigForAppAndController: async (id,index)=>{calls.push(['verifyConfig',id,index]);return mouseConfig ?? {bUsesGamepad:gamepad&&index!==failedIndex,bUsesKeyboard:!gamepad||index===failedIndex,bUsesMouse:false};},
     },
   };
   if(observed!==undefined || discoveryThrows) SteamClient.Input.RegisterForControllerListChanges=callback=>{calls.push(['subscribe']);if(discoveryThrows)throw Error('unavailable');callback(observed);return {unregister:()=>calls.push(['unsubscribe'])};};
@@ -43,6 +43,20 @@ function setup({gamepad=true, existing=false, controllers=[{eControllerType:4,nC
 }
 
 (async()=>{
+  const deck={eControllerType:4,nControllerIndex:6};
+  const xbox={eControllerType:32,nControllerIndex:1};
+  const mouseConfig={bUsesKeyboard:true,bUsesMouse:true,bRightTrackpadMouse:true,bSelected:true,bConfigurationEnabled:true};
+  const hero=setup({controllers:[xbox,deck,deck],mouseConfig});
+  assert.match(await hero.installGame('shinhero',()=>{}),/오른쪽 트랙패드/);
+  assert.deepEqual(hero.calls.filter(c=>c[0]==='config'),[['config',0x80000001,6,'template://controller_neptune_mouse.vdf',false,0]]);
+  assert.ok(hero.calls.some(c=>c[0]==='SpecifyCompatTool'&&c[2]==='proton_experimental'));
+  const noDeck=setup({controllers:[xbox]});
+  assert.match(await noDeck.installGame('shinhero',()=>{}),/Check the mouse layout/);
+  assert.ok(!noDeck.calls.some(c=>c[0]==='config'));
+  const noPad=setup({mouseConfig:{...mouseConfig,bRightTrackpadMouse:false}});
+  assert.match(await noPad.installGame('shinhero',()=>{}),/Check the mouse layout/);
+  assert.equal(noPad.apps.size,1);
+  console.log('PASS: Shin Hero uses Mouse Only on the Steam Deck, checks the right trackpad and preserves external layouts');
   const touch=setup({controllers:[],storeThrows:true,startId:0x80000004});
   assert.match(await touch.installGame('braveleague',()=>{}),/touch controls/);
   assert.equal(touch.calls.filter(c=>c[0]==='config'||c[0]==='subscribe').length,0);
@@ -72,6 +86,16 @@ function setup({gamepad=true, existing=false, controllers=[{eControllerType:4,nC
   assert.ok(three.apps.has(0x80000001)&&three.apps.has(0x80000002));
   assert.ok(!three.apps.has(0x80000003));
   console.log('PASS: D2 install/artwork/uninstall preserves both existing games');
+
+  const migration=setup({existing:true});
+  const messages=[];
+  await migration.installGame('d2',message=>messages.push(message));
+  assert.match(messages[0],/Linux/);
+  assert.ok(!migration.calls.some(c=>c[0]==='AddShortcut'));
+  assert.deepEqual(migration.calls.find(c=>c[0]==='SetShortcutExe'),['SetShortcutExe',0x80000003,'/d2/native/launch.sh']);
+  assert.deepEqual(migration.calls.find(c=>c[0]==='SetShortcutLaunchOptions'),['SetShortcutLaunchOptions',0x80000003,'']);
+  assert.match(await migration.removeGame('d2',()=>{}),/Save data kept/);
+  console.log('PASS: D2 web shortcut upgraded in place to the Linux launcher');
 
   const failure=setup({artworkFails:true});
   await assert.rejects(()=>failure.installGame('azeroth',()=>{}));

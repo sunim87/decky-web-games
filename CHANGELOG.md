@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.8
+
+### 게임 추가 및 변경
+
+- **신영걸전** Windows판을 추가했습니다. PC Games에서 설치하면 공식 사이트에서 게임을 내려받고 Steam 바로가기, Proton Experimental, 라이브러리 이미지 5종을 설정합니다.
+- **D2 Survivors**를 웹판에서 공식 Linux 앱으로 전환했습니다. 첫 실행에는 본인이 보유한 디아블로 II 파괴의 군주 1.14 또는 레저렉션 파일이 필요합니다.
+- **Need for Speed Underground 2 Revived**의 접속 주소를 [nfsu2.xyz](https://nfsu2.xyz/)로 변경했습니다.
+
+### 조작 및 화면 개선
+
+- 신영걸전에 스팀덱 전용 **Mouse Only** 배치를 적용합니다. 오른쪽 트랙패드로 포인터를 움직이고, 트랙패드 누르기·R2·A로 왼쪽 클릭, L2·X로 오른쪽 클릭, B로 취소할 수 있습니다.
+- **Web Games / PC Games / Updates** 탭으로 화면을 나누고 게임별 아이콘과 한영 상태 안내를 추가했습니다. 스팀덱에서 탭과 Install / Uninstall 버튼이 패널 밖으로 밀리던 문제를 수정했습니다.
+
+### 기존 사용자 안내
+
+플러그인 ZIP을 업데이트한 뒤 D2 Survivors와 Underground 2 Revived를 이미 설치했다면 게임을 종료하고 각 게임의 **Install**을 한 번씩 눌러 바로가기를 갱신해 주세요. 기존 브라우저 데이터는 보존되지만 새 앱이나 새 주소로 저장 데이터가 자동 이전되지는 않습니다.
+
 ## 1.1.7
 
 - Add Kanto Tactics with touch controls and Steam library artwork.

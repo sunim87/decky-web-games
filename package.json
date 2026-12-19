@@ -1,6 +1,6 @@
 {
   "name": "decky-web-games",
-  "version": "1.1.7",
+  "version": "1.1.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -23,7 +23,7 @@
     "typescript": "5.6.3"
   },
   "author": "sunim87",
-  "description": "Decky Loader web games: Pokebonk Online, Azeroth Survivors, D2 Survivors and Pokemon Brave League",
+  "description": "Manage web and PC games, Steam shortcuts and library artwork through Decky Loader.",
   "license": "MIT",
   "homepage": "https://github.com/sunim87/decky-web-games#readme",
   "repository": {
